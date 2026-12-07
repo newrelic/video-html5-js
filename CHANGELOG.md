@@ -1,5 +1,5 @@
-## <small>5.0.3 (2026-12-07)</small>
-- **fix: release hardening (#85)**
+## [5.0.3](https://github.com/newrelic/video-html5-js/compare/v5.0.2...v5.0.3) (2026-12-07)
+- **fix: Update Video-core Version**
 
 ## [5.0.2](https://github.com/newrelic/video-html5-js/compare/v5.0.1...v5.0.2) (2026-10-30)
 
