@@ -23,7 +23,6 @@ env:
   AGENT_SLUG: html5
   AGENT_FILE_PREFIX: streaming-browser-agent-html5
   AGENT_SUBJECT: Streaming Video & Ads for Browser
-  AGENT_SUBJECT_SLUG: streaming-video-and-ads-for-browser
   # --- Shared docs config (same for all streaming browser agents) ---
   DOCS_FOLDER: src/content/docs/release-notes/streaming-browser-release-notes
 
@@ -88,11 +87,11 @@ jobs:
 
           category_to_key() {
             local cat="$1"
-            case "$cat" in
-              "New feature")   echo "features" ;;
-              "Bug fix")       echo "bugs" ;;
-              "Improvement")   echo "enhancements" ;;
-              "Security")      echo "security" ;;
+            case "${cat,,}" in
+              "new feature"|"feat")  echo "features" ;;
+              "bug fix"|"fix")       echo "bugs" ;;
+              "improvement"|"perf")  echo "enhancements" ;;
+              "security"|"sec")      echo "security" ;;
               *)  echo "$cat" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9 ]//g; s/ \+/-/g; s/^-//; s/-$//' ;;
             esac
           }
@@ -126,6 +125,32 @@ jobs:
           echo "bugs=$(yaml_array bugs)" >> "$GITHUB_OUTPUT"
           echo "security=$(yaml_array security)" >> "$GITHUB_OUTPUT"
 
+          # Body grouped under docs headings; falls back to the raw changelog
+          # body when no `- **<Category>: <item>**` bullets were parsed.
+          docs_body=""
+          section_body() {
+            local key="$1" heading="$2"
+            local items="${section_items[$key]}"
+            [[ -z "$items" ]] && return
+            local arr item
+            IFS=$'\x01' read -ra arr <<< "${items%$'\x01'}"
+            [[ -n "$docs_body" ]] && docs_body+=$'\n\n'
+            docs_body+="### ${heading}"$'\n'
+            for item in "${arr[@]}"; do
+              docs_body+=$'\n'"- ${item}"
+            done
+          }
+          section_body features "New features"
+          section_body enhancements "Improvements"
+          section_body bugs "Bug fixes"
+          section_body security "Security"
+          if [[ -z "$docs_body" ]]; then
+            docs_body="${RELEASE_BODY}"
+          fi
+          echo "docs_body<<DOCS_BODY_EOF" >> "$GITHUB_OUTPUT"
+          echo "${docs_body}" >> "$GITHUB_OUTPUT"
+          echo "DOCS_BODY_EOF" >> "$GITHUB_OUTPUT"
+
       - name: Clone docs-website
         if: ${{ github.event.inputs.dry_run != 'true' }}
         env:
@@ -149,8 +174,12 @@ jobs:
           tag="${{ steps.release.outputs.tag }}"
           version="${tag#v}"
           releaseDate="${{ steps.release.outputs.releaseDate }}"
-          versionSlug="${version//./-}"
-          releaseFile="${{ env.DOCS_FOLDER }}/${{ env.AGENT_SUBJECT_SLUG }}-${{ env.AGENT_SLUG }}-${versionSlug}.mdx"
+          if [[ -n "${releaseDate}" ]]; then
+            fileDate="${releaseDate:2}"
+          else
+            fileDate=$(date -u "+%y-%m-%d")
+          fi
+          releaseFile="${{ env.DOCS_FOLDER }}/${{ env.AGENT_FILE_PREFIX }}-${fileDate}.mdx"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "releaseFile=${releaseFile}" >> "$GITHUB_OUTPUT"
           echo "releaseDate=${releaseDate}" >> "$GITHUB_OUTPUT"
@@ -158,7 +187,7 @@ jobs:
       - name: '[Dry run] Print MDX content'
         if: ${{ github.event.inputs.dry_run == 'true' }}
         env:
-          RELEASE_BODY: ${{ steps.release.outputs.body }}
+          DOCS_BODY: ${{ steps.parse.outputs.docs_body }}
           PARSE_FEATURES: ${{ steps.parse.outputs.features }}
           PARSE_ENHANCEMENTS: ${{ steps.parse.outputs.enhancements }}
           PARSE_BUGS: ${{ steps.parse.outputs.bugs }}
@@ -169,23 +198,25 @@ jobs:
           echo ""
           printf '%s\n' '---'
           printf '%s\n' 'subject: ${{ env.AGENT_SUBJECT }}'
+          printf "title: Media agent for ${{ env.AGENT_NAME }} v%s\n" "${{ steps.mdx.outputs.version }}"
           printf "releaseDate: '%s'\n" "${{ steps.mdx.outputs.releaseDate }}"
           printf "version: %s\n" "${{ steps.mdx.outputs.version }}"
+          printf "metaDescription: Release notes for Media agent for ${{ env.AGENT_NAME }} version %s\n" "${{ steps.mdx.outputs.version }}"
+          printf '%s\n' 'category: ${{ env.AGENT_NAME }}'
           printf "features: %s\n" "${PARSE_FEATURES}"
           printf "enhancements: %s\n" "${PARSE_ENHANCEMENTS}"
           printf "bugs: %s\n" "${PARSE_BUGS}"
           printf "security: %s\n" "${PARSE_SECURITY}"
-          printf '%s\n' 'category: ${{ env.AGENT_NAME }}'
           printf '%s\n' '---'
           printf '\n'
-          printf '%s\n' "${RELEASE_BODY}"
+          printf '%s\n' "${DOCS_BODY}"
 
       - name: Write release notes and open PR
         if: ${{ github.event.inputs.dry_run != 'true' }}
         working-directory: docs-website
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          RELEASE_BODY: ${{ steps.release.outputs.body }}
+          DOCS_BODY: ${{ steps.parse.outputs.docs_body }}
           PARSE_FEATURES: ${{ steps.parse.outputs.features }}
           PARSE_ENHANCEMENTS: ${{ steps.parse.outputs.enhancements }}
           PARSE_BUGS: ${{ steps.parse.outputs.bugs }}
@@ -205,16 +236,18 @@ jobs:
           {
             printf '%s\n' '---'
             printf '%s\n' 'subject: ${{ env.AGENT_SUBJECT }}'
+            printf "title: Media agent for ${{ env.AGENT_NAME }} v%s\n" "${version}"
             printf "releaseDate: '%s'\n" "${releaseDate}"
             printf "version: %s\n" "${version}"
+            printf "metaDescription: Release notes for Media agent for ${{ env.AGENT_NAME }} version %s\n" "${version}"
+            printf '%s\n' 'category: ${{ env.AGENT_NAME }}'
             printf "features: %s\n" "${PARSE_FEATURES}"
             printf "enhancements: %s\n" "${PARSE_ENHANCEMENTS}"
             printf "bugs: %s\n" "${PARSE_BUGS}"
             printf "security: %s\n" "${PARSE_SECURITY}"
-            printf '%s\n' 'category: ${{ env.AGENT_NAME }}'
             printf '%s\n' '---'
             printf '\n'
-            printf '%s\n' "${RELEASE_BODY}"
+            printf '%s\n' "${DOCS_BODY}"
           } > "${releaseFile}"
 
           git checkout -b "${branchName}"
