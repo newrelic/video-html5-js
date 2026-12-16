@@ -54,6 +54,20 @@ export default class Html5Tracker extends nrvideo.VideoTracker {
     return this.player.duration * 1000;
   }
 
+  isLive() {
+    // HTMLMediaElement reports Infinity for live streams and NaN until
+    // metadata loads; return null while unknown rather than guessing VOD.
+    const duration = this.player.duration;
+    if (Number.isNaN(duration)) return null;
+    if (duration === Infinity) return true;
+    // MSE players (hls.js by default) give live streams a finite, growing
+    // duration, so a finite value only proves VOD for native playback.
+    const isMse =
+      (this.player.currentSrc || '').startsWith('blob:') ||
+      Boolean(this.player.srcObject);
+    return isMse ? null : false;
+  }
+
   getSrc() {
     return this.player.currentSrc;
   }
